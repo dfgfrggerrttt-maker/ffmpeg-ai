@@ -8,7 +8,7 @@ on:
         required: true
         default: "A mysterious true story of a ship vanishing in the deep ocean"
       caption_style:
-        description: "Caption style (e.g. plain)"
+        description: "Caption style (plain or default)"
         required: true
         default: "plain"
 
@@ -24,14 +24,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install FFmpeg and Project Dependencies
+      - name: Install FFmpeg and Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           pip install -e . || pip install -r requirements.txt
           pip install edge-tts || true
 
-      - name: Generate Story and Render Video
+      - name: Generate Story Script and Visuals
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -39,9 +39,15 @@ jobs:
           CAPTION_STYLE: ${{ github.event.inputs.caption_style }}
         run: |
           python - <<'PY'
-import json, os, urllib.request, urllib.parse
+import json
+import os
+import urllib.parse
+import urllib.request
 
-topic = os.environ.get("STORY_TOPIC", "A mysterious true story of a ship vanishing in the deep ocean")
+topic = os.environ.get(
+    "STORY_TOPIC",
+    "A mysterious true story of a ship vanishing in the deep ocean",
+)
 gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
 os.makedirs("story_assets", exist_ok=True)
 
@@ -52,22 +58,29 @@ script_text = (
 prompts = [
     f"cinematic film still, 35mm lens, dark moody ocean at night, dramatic lighting, {topic}, photorealistic, 8k",
     "cinematic documentary shot, ship bridge radar screen glowing in dark room, tense atmosphere, 35mm film grain, photorealistic",
-    "cinematic aerial view of deep blue ocean waves under stormy clouds, moody color grading, photorealistic, 8k"
+    "cinematic aerial view of deep blue ocean waves under stormy clouds, moody color grading, photorealistic, 8k",
 ]
 
 if gemini_key:
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(gemini_key)}"
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.5-flash:generateContent?key={urllib.parse.quote(gemini_key)}"
+        )
         payload = {
-            "contents": [{
-                "parts": [{
-                    "text": (
-                        f"Write a short dramatic true story narration (around 45 words) in English about: {topic}. "
-                        "Then provide 3 concise visual scene prompts in English. "
-                        "Return strictly JSON with keys 'narration' (string) and 'scenes' (list of 3 strings)."
-                    )
-                }]
-            }]
+            "contents": [
+                {
+                    "parts": [
+                        {
+                            "text": (
+                                f"Write a short dramatic true story narration (around 45 words) in English about: {topic}. "
+                                "Then provide 3 concise visual scene prompts in English. "
+                                "Return strictly JSON with keys 'narration' (string) and 'scenes' (list of 3 strings)."
+                            )
+                        }
+                    ]
+                }
+            ]
         }
         req = urllib.request.Request(
             url,
@@ -87,23 +100,33 @@ if gemini_key:
                 f"cinematic film still, 35mm lens, dramatic moody lighting, photorealistic, {s}"
                 for s in parsed["scenes"][:3]
             ]
-        print("[OK] Generated story script and prompts via Gemini.")
-    except Exception as e:
-        print(f"[WARN] Gemini fallback used due to: {e}")
+        print("[OK] Generated script and scenes via Gemini.")
+    except Exception as exc:
+        print(f"[WARN] Gemini fallback used: {exc}")
 
 with open("story_assets/narration.txt", "w", encoding="utf-8") as f:
     f.write(script_text)
 
-for idx, p in enumerate(prompts, start=1):
+for idx, prompt in enumerate(prompts, start=1):
     img_path = f"story_assets/scene_{idx}.jpg"
-    encoded_p = urllib.parse.quote(p)
-    img_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1080&height=1920&model=flux-realism&nologo=true"
+    encoded = urllib.parse.quote(prompt)
+    img_url = (
+        f"https://image.pollinations.ai/prompt/{encoded}"
+        "?width=1080&height=1920&model=flux-realism&nologo=true"
+    )
     try:
         urllib.request.urlretrieve(img_url, img_path)
         print(f"[OK] Downloaded scene {idx} -> {img_path}")
-    except Exception as e:
-        print(f"[WARN] Scene {idx} download failed: {e}")
+    except Exception as exc:
+        print(f"[WARN] Scene {idx} download failed: {exc}")
 PY
+
+      - name: Render Cinematic MP4
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          STORY_TOPIC: ${{ github.event.inputs.topic }}
+          CAPTION_STYLE: ${{ github.event.inputs.caption_style }}
+        run: |
           if [ -n "$OPENROUTER_API_KEY" ]; then
             python -m ffmpeg_ai generate "$STORY_TOPIC" --caption-style "$CAPTION_STYLE" --providers pollinations || true
           fi
