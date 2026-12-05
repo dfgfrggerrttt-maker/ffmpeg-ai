@@ -6,11 +6,11 @@ on:
       topic:
         description: 'موضوع القصة الواقعية السينمائية'
         required: true
-        default: 'قصة واقعية غامضة عن اختفاء سفينة في أعماق المحيط'
-      aspect_ratio:
-        description: 'أبعاد الفيديو (9:16 أو 16:9)'
+        default: 'A mysterious true story of a ship vanishing in the deep ocean'
+      caption_style:
+        description: 'نمط الترجمة (مثل plain)'
         required: true
-        default: '9:16'
+        default: 'plain'
 
 jobs:
   build-video:
@@ -30,16 +30,27 @@ jobs:
           sudo apt-get install -y ffmpeg
           pip install -e . || pip install -r requirements.txt
 
-      - name: Run ffmpeg_ai
+      - name: Inspect CLI Help and Image Providers
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
-          python -m ffmpeg_ai generate "${{ github.event.inputs.topic }}" --aspect "${{ github.event.inputs.aspect_ratio }}" || python -m ffmpeg_ai --help
+          python -m ffmpeg_ai --help
+          python -m ffmpeg_ai generate --help || true
+          python -m ffmpeg_ai providers || true
 
-      - name: Upload Generated Video
+      - name: Run Story Generation
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python -m ffmpeg_ai generate "${{ github.event.inputs.topic }}" --caption-style "${{ github.event.inputs.caption_style }}"
+
+      - name: Upload Artifacts and Reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cinematic-story-video
-          path: "**/*.mp4"
+          name: cinematic-story-output
+          path: |
+            **/*.mp4
+            **/run_report.json
