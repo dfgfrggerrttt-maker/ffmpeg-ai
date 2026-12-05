@@ -36,7 +36,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           STORY_TOPIC: ${{ github.event.inputs.topic }}
-          CAPTION_STYLE: ${{ github.event.inputs.caption_style }}
         run: |
           python - <<'PY'
 import json
