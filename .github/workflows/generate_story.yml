@@ -4,37 +4,36 @@ on:
   workflow_dispatch:
     inputs:
       topic:
-        description: "Cinematic true story topic"
+        description: Story topic
         required: true
-        default: "A mysterious true story of a ship vanishing in the deep ocean"
+        default: A tense vertical 9:16 drama scene with an unexpected turn inside an apartment
       caption_style:
-        description: "Caption style (plain or default)"
+        description: Caption style
         required: true
-        default: "plain"
+        default: plain
 
 jobs:
   build-video:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install FFmpeg and Dependencies
+      - name: Install FFmpeg and packages
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           pip install -e . || pip install -r requirements.txt
           pip install edge-tts || true
 
-      - name: Generate Story Script and Visuals
+      - name: Generate story assets
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           STORY_TOPIC: ${{ github.event.inputs.topic }}
         run: |
           python - <<'PY'
@@ -43,38 +42,35 @@ import os
 import urllib.parse
 import urllib.request
 
-topic = os.environ.get(
-    "STORY_TOPIC",
-    "A mysterious true story of a ship vanishing in the deep ocean",
-)
-gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+topic = os.environ.get("STORY_TOPIC", "A tense vertical 9:16 drama scene")
+key = os.environ.get("GEMINI_API_KEY", "").strip()
 os.makedirs("story_assets", exist_ok=True)
 
-script_text = (
-    f"In the quiet dark waters of the deep ocean, {topic}. "
-    "Sonar echoes faded without warning, leaving behind a haunting maritime mystery."
+narration = (
+    f"Inside a quiet apartment, {topic}. "
+    "Tension builds in seconds as an unexpected knock changes everything."
 )
-prompts = [
-    f"cinematic film still, 35mm lens, dark moody ocean at night, dramatic lighting, {topic}, photorealistic, 8k",
-    "cinematic documentary shot, ship bridge radar screen glowing in dark room, tense atmosphere, 35mm film grain, photorealistic",
-    "cinematic aerial view of deep blue ocean waves under stormy clouds, moody color grading, photorealistic, 8k",
+scenes = [
+    f"vertical 9:16 cinematic drama scene, {topic}, moody lighting, 35mm film grain, realistic",
+    "vertical 9:16 dramatic close up inside an apartment hallway, tense atmosphere, realistic lighting",
+    "vertical 9:16 cinematic ending shot in a dimly lit room, suspenseful mood, realistic",
 ]
 
-if gemini_key:
+if key:
     try:
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.5-flash:generateContent?key={urllib.parse.quote(gemini_key)}"
+            f"gemini-2.5-flash:generateContent?key={urllib.parse.quote(key)}"
         )
-        payload = {
+        body = {
             "contents": [
                 {
                     "parts": [
                         {
                             "text": (
-                                f"Write a short dramatic true story narration (around 45 words) in English about: {topic}. "
-                                "Then provide 3 concise visual scene prompts in English. "
-                                "Return strictly JSON with keys 'narration' (string) and 'scenes' (list of 3 strings)."
+                                f"Write a short dramatic narration in English (about 40 words) for: {topic}. "
+                                "Also give 3 visual scene descriptions in English. "
+                                "Reply strictly in JSON with keys narration and scenes (list of 3 strings)."
                             )
                         }
                     ]
@@ -83,64 +79,54 @@ if gemini_key:
         }
         req = urllib.request.Request(
             url,
-            data=json.dumps(payload).encode("utf-8"),
+            data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        raw_txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        cleaned = raw_txt.replace("```json", "").replace("```", "").strip()
-        parsed = json.loads(cleaned)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        txt = txt.replace("```json", "").replace("```", "").strip()
+        parsed = json.loads(txt)
         if parsed.get("narration"):
-            script_text = parsed["narration"].strip()
+            narration = str(parsed["narration"]).strip()
         if isinstance(parsed.get("scenes"), list) and len(parsed["scenes"]) >= 3:
-            prompts = [
-                f"cinematic film still, 35mm lens, dramatic moody lighting, photorealistic, {s}"
-                for s in parsed["scenes"][:3]
-            ]
-        print("[OK] Generated script and scenes via Gemini.")
+            scenes = [f"vertical 9:16 cinematic drama scene, {s}, realistic" for s in parsed["scenes"][:3]]
+        print("[OK] Gemini script generated.")
     except Exception as exc:
-        print(f"[WARN] Gemini fallback used: {exc}")
+        print(f"[WARN] Gemini fallback: {exc}")
 
 with open("story_assets/narration.txt", "w", encoding="utf-8") as f:
-    f.write(script_text)
+    f.write(narration)
 
-for idx, prompt in enumerate(prompts, start=1):
-    img_path = f"story_assets/scene_{idx}.jpg"
-    encoded = urllib.parse.quote(prompt)
+for i, sc in enumerate(scenes, start=1):
+    img_path = f"story_assets/scene_{i}.jpg"
     img_url = (
-        f"https://image.pollinations.ai/prompt/{encoded}"
+        f"https://image.pollinations.ai/prompt/{urllib.parse.quote(sc)}"
         "?width=1080&height=1920&model=flux-realism&nologo=true"
     )
     try:
         urllib.request.urlretrieve(img_url, img_path)
-        print(f"[OK] Downloaded scene {idx} -> {img_path}")
+        print(f"[OK] Saved {img_path}")
     except Exception as exc:
-        print(f"[WARN] Scene {idx} download failed: {exc}")
+        print(f"[WARN] Image {i} error: {exc}")
 PY
 
-      - name: Render Cinematic MP4
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          STORY_TOPIC: ${{ github.event.inputs.topic }}
-          CAPTION_STYLE: ${{ github.event.inputs.caption_style }}
+      - name: Render MP4 video
         run: |
-          if [ -n "$OPENROUTER_API_KEY" ]; then
-            python -m ffmpeg_ai generate "$STORY_TOPIC" --caption-style "$CAPTION_STYLE" --providers pollinations || true
-          fi
-          if [ ! -f "final_cinematic_story.mp4" ]; then
-            python -m edge_tts --text "$(cat story_assets/narration.txt)" --voice "en-US-AriaNeural" --write-media story_assets/voice.mp3
-            ffmpeg -y -loop 1 -t 5 -i story_assets/scene_1.jpg -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0015,1.25)':d=125:s=1080x1920:fps=25,vignette" -c:v libx264 -pix_fmt yuv420p story_assets/clip1.mp4
-            ffmpeg -y -loop 1 -t 5 -i story_assets/scene_2.jpg -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='1.15':x='iw/2-(iw/zoom/2)+sin(on/25)*40':y='ih/2-(ih/zoom/2)':d=125:s=1080x1920:fps=25,vignette" -c:v libx264 -pix_fmt yuv420p story_assets/clip2.mp4
-            ffmpeg -y -loop 1 -t 5 -i story_assets/scene_3.jpg -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='if(lte(zoom,1.0),1.2,max(1.0,zoom-0.0015))':d=125:s=1080x1920:fps=25,vignette" -c:v libx264 -pix_fmt yuv420p story_assets/clip3.mp4
-            printf "file 'clip1.mp4'\nfile 'clip2.mp4'\nfile 'clip3.mp4'\n" > story_assets/list.txt
-            ffmpeg -y -f concat -safe 0 -i story_assets/list.txt -i story_assets/voice.mp3 -c:v copy -c:a aac -shortest final_cinematic_story.mp4
-          fi
+          python -m edge_tts --text "$(cat story_assets/narration.txt)" --voice "en-US-AriaNeural" --write-media story_assets/voice.mp3
+          for n in 1 2 3; do
+            ffmpeg -y -loop 1 -t 5 -i "story_assets/scene_${n}.jpg"               -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.2)':d=125:s=1080x1920:fps=25"               -c:v libx264 -pix_fmt yuv420p "story_assets/part_${n}.mp4"
+          done
+          printf "file 'part_1.mp4'
+file 'part_2.mp4'
+file 'part_3.mp4'
+" > story_assets/concat.txt
+          ffmpeg -y -f concat -safe 0 -i story_assets/concat.txt -i story_assets/voice.mp3 -c:v copy -c:a aac -shortest output_story_9x16.mp4
 
-      - name: Upload Generated Video
+      - name: Upload video artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cinematic-story-video
-          path: "**/*.mp4"
+          name: story-9x16-video
+          path: output_story_9x16.mp4
