@@ -1,0 +1,45 @@
+name: Generate Cinematic Story Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'موضوع القصة الواقعية السينمائية'
+        required: true
+        default: 'قصة واقعية غامضة عن اختفاء سفينة في أعماق المحيط'
+      aspect_ratio:
+        description: 'أبعاد الفيديو (9:16 أو 16:9)'
+        required: true
+        default: '9:16'
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and Project Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install -e . || pip install -r requirements.txt
+
+      - name: Run ffmpeg_ai
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python -m ffmpeg_ai generate "${{ github.event.inputs.topic }}" --aspect "${{ github.event.inputs.aspect_ratio }}" || python -m ffmpeg_ai --help
+
+      - name: Upload Generated Video
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cinematic-story-video
+          path: "**/*.mp4"
